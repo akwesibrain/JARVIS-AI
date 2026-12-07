@@ -1,7 +1,7 @@
-# ⚙️ MARK LVIII (58)
-### The Ultimate Cross-Platform Personal AI Assistant — By FatihMakes
+# JARVIS
 
-> 📺 **[Watch the full setup video on YouTube](https://www.youtube.com/@FatihMakes)**
+A NexBridge Technologies customization of [Mark-LVIII by FatihMakes](https://github.com/FatihMakes/Mark-LVIII).
+**Powered by NexBridge Technologies**
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
 
@@ -9,8 +9,8 @@ A real-time voice AI that can hear, see, speak, and control your computer — on
 
 ## ✨ Overview
 
-Mark LVII gave the assistant work that carries on while you are not watching.
-**Mark LVIII makes it pick the right thing, look the part, and take the plugins
+NexBridge Technology gave the assistant work that carries on while you are not watching.
+**JARVIS makes it pick the right thing, look the part, and take the plugins
 built for the Academy as they are.**
 
 It **reaches for the right tool**. A bench of 110 real requests in seven languages,
@@ -31,7 +31,7 @@ It **has a new face**. The HUD is one living screen: numbered panels wired to a 
 **Appearance** panel where the colour, background, motion, glow and every panel
 are yours to change, live.
 
-And it **runs the [Academy](https://whop.com/fatihmakes/products/fatihmakes-academy/)'s
+And it **runs the third-party Academy
 plugins unchanged** — the same file that runs in Torvis loads here, including **Face Lock**, which keeps the computer locked until it has
 seen you, with your own **PIN** as the way back in.
 
@@ -40,15 +40,15 @@ seen you, with your own **PIN** as the way back in.
 
 ---
 
-## 🆕 What's New in Mark LVIII
+## 🆕 What's New in JARVIS
 
 ### 🎯 The right tool, measured
 
 | Model: `gemini-3.1-flash-live-preview` | Right tool |
 |---|---|
 | Mark LVII, as members have it | 80 / 89 (90 %) |
-| Mark LVIII, no plugins | 89 / 89 and 88 / 89 (two runs) |
-| Mark LVIII + 28 Academy plugins | core 88 / 89 · plugin requests 31 / 31 |
+| JARVIS, no plugins | 89 / 89 and 88 / 89 (two runs) |
+| JARVIS + 28 Academy plugins | core 88 / 89 · plugin requests 31 / 31 |
 
 The remaining single misses were right in every other run. What was wrong, and
 what it does now:
@@ -132,7 +132,7 @@ Core; a choice you already made is kept.
 > 🎓 **The plugins are not in this repository.** WhatsApp, Telegram, Gmail and
 > Calendar control, the screen agent, Face Lock, Gesture Control, Holo Desk, Planet
 > Watch and the rest are given to members of the
-> **[FatihMakes Academy](https://whop.com/fatihmakes/products/fatihmakes-academy/)**.
+> **the third-party Academy**.
 > Drop their files into `plugins/` and they run as they are.
 
 A plugin is written once and given to Academy members; the same file now loads in
@@ -186,7 +186,7 @@ you.
 | 🛰️ Living HUD | Numbered panels wired to the centre, a dock of round buttons, one pop-up at a time fitted to the window |
 | 🌀 Arc Core | A new centrepiece — bearing scale, turning rings, CPU and memory arcs, radar sweep, a voice line that follows the real audio |
 | 🎨 Appearance Panel | Centre, colour, background, motion, glow, glass, parallax, scanlines and which panels show — applied live |
-| 🧩 Academy Plugins, Unchanged | The plugin file that runs in Torvis loads here as it is — plugins come with the [FatihMakes Academy](https://whop.com/fatihmakes/products/fatihmakes-academy/) |
+| 🧩 Academy Plugins, Unchanged | The plugin file that runs in Torvis loads here as it is — plugins come with the third-party Academy |
 | 🔒 Face Lock & PIN | A plugin can lock the computer until it has seen you; your own PIN, kept only as a hash, unlocks it another way |
 | 🌦️ Real Weather | Numbers from MET Norway for any place, instead of a search page |
 | 🧵 Background Tasks | Long work runs beside the conversation — checkpointed every step, resumed after a restart, stopped, finished early or re-steered by voice |
@@ -803,7 +803,7 @@ This is not only tidiness. Every bundled skill is declared to the model on **eve
 
 ## 🔄 The Foundation Update — in every Mark from LII
 
-These four landed across **Mark LII, LIII, LIV and LV at the same time**, after each of those releases had already shipped. They are not what any one of those versions originally introduced; they are the floor all of them now stand on, so moving up a Mark never costs you something the one below it had.
+These four landed across **the four earlier releases at the same time**, after each of those releases had already shipped. They are not what any one of those versions originally introduced; they are the floor all of them now stand on, so moving up a Mark never costs you something the one below it had.
 
 No new dependencies. No bundled asset files. No hardcoded language, and nothing that assumes one operating system.
 
@@ -907,12 +907,12 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 | **LI** | Plugin system · affective dialog · proactive audio · unlimited sessions |
 | **LII** | Voice picker · live theming · reactive HUD · recallable memory · undo · real confirmation · audio device picker · session continuity |
 | **LIII** | Wake word · Gemini 3.1 Flash Live · instant acknowledgment · self-describing action/plugin architecture |
-| **LIV** | Holographic avatar · viseme lip-sync · facial acting · face-as-status · push-to-talk · self-echo guard · runtime self-knowledge & limits |
+| **Holographic Avatar release** | Holographic avatar · viseme lip-sync · facial acting · face-as-status · push-to-talk · self-echo guard · runtime self-knowledge & limits |
 | **LV** | Video on the HUD · model ladder with measured fallback · split settings drawers · trimmed bundled skill list |
 | **LVI** | Choose your engine · local & third-party models · Whisper + Piper in ~50 languages · language-following voice · ElevenLabs · tool budget for small models · verified outcomes instead of claimed ones · close an app by name · untrusted-content boundary · platform honesty on Wayland and macOS · hardened phone dashboard |
-| *shared* | The last five above also shipped to LIII, LIV and LV at the same time — moving up a Mark never loses them |
+| *shared* | The last five above also shipped to three earlier releases at the same time — moving up a Mark never loses them |
 | **LVII** | Background tasks · agents as files · deep research with quotes checked in code · one routine engine for briefing, check-ins, news watch and reminders · quiet hours · command-center HUD · 3-D reactor core · re-measured model ladder |
-| **LVIII** | The right tool, measured (90 % → 99–100 %) · windows by the app's name · apps by their real names · living HUD with the Arc Core · Appearance panel · Academy plugins run unchanged · Face Lock with a PIN · real weather numbers |
+| **JARVIS** | The right tool, measured (90 % → 99–100 %) · windows by the app's name · apps by their real names · living HUD with the Arc Core · Appearance panel · Academy plugins run unchanged · Face Lock with a PIN · real weather numbers |
 | **LIX+** | MCP tools · an approval policy for actions · event-driven proactivity · a knowledge folder · conversation history · interrupt by voice |
 
 ---
@@ -920,8 +920,8 @@ It is held in memory only, deliberately: writing it to disk would make a fresh l
 ## ⚡ Quick Start
 
 ```bash
-git clone https://github.com/FatihMakes/Mark-LVIII.git
-cd Mark-LVIII
+git clone https://github.com/akwesibrain/JARVIS-AI.git
+cd JARVIS-AI
 python setup.py        # installs deps for YOUR OS + the browser automation engine
 python main.py
 ```
@@ -931,6 +931,52 @@ python main.py
 > ⚠️ **Installation Note:** If you hit a `ModuleNotFoundError` for an OS-specific package, install it with `pip install <module_name>`. The optional **wake word** engine is *not* installed here — grab it in one click from **⚙ → WAKE WORD** inside the app.
 
 ---
+
+## App Connections
+
+Select **Apps** in the desktop toolbar to connect Gmail, Google Calendar, or
+Google Drive. Calendar and Drive use read-only access. Gmail uses read and
+send permissions so you can approve individual replies.
+
+One-time setup for your installation: enable the APIs you intend to use in a
+Google Cloud project, configure the OAuth consent screen, and create an OAuth
+client of type **Desktop app**. If your project is in Testing mode, add your
+Google account as a test user. Enter the Client ID and Client secret in
+**Apps → Google OAuth settings**. **Connect** then opens your default browser
+for Google sign-in. If Gmail was already connected for search, select
+**Reconnect** and grant the additional send permission.
+
+While JARVIS runs, Gmail is checked about every 30 seconds. New inbox mail
+triggers an alert. For messages with a reply address, JARVIS prepares a
+local starter reply and shows an original-message excerpt. Open **Apps →
+Review Gmail replies**, edit the reply, and select **Approve and send** to
+confirm the recipient and send. Automated or mailing-list messages may appear
+in an alert without a reply draft. Gmail content stays on the desktop.
+
+**Disconnect** removes the selected connection from JARVIS. Use **Manage
+Google permissions** to revoke the grant at Google.
+
+## Local Workspace
+
+**Ctrl+K** opens the command palette. It runs desktop actions without a database
+or an API key. **Workspace** opens Project Memory and Knowledge Folders.
+
+Project Memory saves notes by project name. Knowledge Folders indexes UTF-8
+Markdown and text files from folders you choose. Search shows excerpts and
+source paths. Reindex to pick up file changes, or select **Remove from index**
+to remove indexed copies. Source files stay on disk.
+
+On a new install, with Docker running, create the local password once and
+start the database from the repository directory.
+
+```sh
+python -c "from pathlib import Path; import secrets; p=Path('config/workspace_db_password'); p.parent.mkdir(exist_ok=True); p.open('x', encoding='ascii').write(secrets.token_urlsafe(36))"
+docker compose -f compose.workspace.yml up -d --wait
+```
+
+The Compose service keeps PostgreSQL inside Docker and stores data in a named volume.
+Keep the same password file if the volume already exists. Git ignores the
+password file. Project notes, indexed text, and the database stay local.
 
 ## 📋 Requirements
 
@@ -957,7 +1003,7 @@ python main.py
 ## 🗂️ Project Structure
 
 ```
-Mark LVIII/
+JARVIS-AI/
 ├── main.py                   # Core loop — Gemini Live session, audio I/O, viseme extraction, tool dispatch
 ├── ui.py                     # JarvisUI — what main.py builds and plugins receive as `player`;
 │                             #   re-exports every name the old single-file ui.py defined
@@ -1003,7 +1049,7 @@ Mark LVIII/
 │                             #   The plugins themselves — WhatsApp, Telegram, Gmail,
 │                             #   Calendar, Screen agent, Face Lock, Gesture Control,
 │                             #   Holo Desk, Planet Watch and more — are not in this
-│                             #   repository: they are given to FatihMakes Academy
+│                             #   repository: they are given to third-party Academy
 │                             #   members (link in "Academy plugins" above). Drop
 │                             #   their files in here and they run unchanged.
 ├── actions/                  # Bundled skills — each self-describes via a TOOL dict + handler
@@ -1127,17 +1173,6 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 
 ## ⚠️ License
 
-Personal and non-commercial use only.
-Licensed under **[Creative Commons BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)**.
+Mark-LVIII code and assets remain under the original [CC BY-NC 4.0 license](LICENSE). This repository contains a modified build.
 
----
-
-## 👤 Connect with the Creator
-
-Engineered by a developer building a real-world JARVIS-style assistant.
-⭐ **Star the repository to support the journey to Mark 100.**
-
-| Platform | Link |
-| --- | --- |
-| YouTube | [@FatihMakes](https://www.youtube.com/@FatihMakes) |
-| Instagram | [@fatihmakes](https://www.instagram.com/fatihmakes) |
+The original license does not permit commercial use. Third-party components retain their own license terms.
