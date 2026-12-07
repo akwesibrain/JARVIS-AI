@@ -1,6 +1,4 @@
 # JARVIS
-
-A NexBridge Technologies customization of [Mark-LVIII by FatihMakes](https://github.com/FatihMakes/Mark-LVIII).
 **Powered by NexBridge Technologies**
 
 A real-time voice AI that can hear, see, speak, and control your computer — on any OS. Supports Windows, macOS, and Linux. Built on the Gemini Live API for native audio streaming, delivering zero subscriptions and total digital autonomy.
@@ -1173,6 +1171,6 @@ Your voice is streamed to Google's Gemini Live API while a session is open; that
 
 ## ⚠️ License
 
-Mark-LVIII code and assets remain under the original [CC BY-NC 4.0 license](LICENSE). This repository contains a modified build.
+JARVIS is licensed for personal, non-commercial use under the [NexBridge Technologies Personal Use License](LICENSE), governed by the laws of Ghana.
 
-The original license does not permit commercial use. Third-party components retain their own license terms.
+Commercial use, redistribution, and public hosting of copies require prior written permission from NexBridge Technologies. Third-party components retain their own license terms.
