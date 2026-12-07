@@ -442,7 +442,7 @@ class _DropCanvas(QWidget):
         p.setFont(px_font(11, QFont.Weight.DemiBold, spacing=1.4))
         p.setPen(QPen(qcol(C.TEXT) if hover else qcol(C.TEXT_MED)))
         p.drawText(QRectF(36, 0, W - 44, H), Qt.AlignmentFlag.AlignVCenter,
-                   p.fontMetrics().elidedText("DROP A FILE OR FOLDER  ·  OR CLICK",
+                   p.fontMetrics().elidedText("DROP OR BROWSE",
                                               Qt.TextElideMode.ElideRight, int(W - 44)))
 
     def _paint_drag_over(self, p, W, H):
@@ -627,7 +627,7 @@ class HoloPanel(QWidget):
             x -= 6
 
     def paintEvent(self, _):
-        """Mark 58: dark glass with a faint scanline texture, a hairline frame
+        """JARVIS: dark glass with a faint scanline texture, a hairline frame
         and bright L-shaped brackets on the four corners - the panel reads as a
         projected display, not a box. The header: a lit marker, the title, the
         code in amber, and a segmented line under them that is brightest where
@@ -694,7 +694,7 @@ class HoloPanel(QWidget):
                 i += 1
         p.end()
 
-    # ── Mark 58 HUD modules ─────────────────────────────────────────────────
+    # ── JARVIS HUD modules ─────────────────────────────────────────────────
     def set_side(self, side: str, index: int = 0) -> None:
         """Where the panel stands ("left" / "right"), and its number in the
         header. A panel without a side floats (drawers)."""
@@ -962,7 +962,7 @@ class RingGauge(QWidget):
         self.update()
 
     def paintEvent(self, _):
-        """Mark 58: a 270° dial of 27 segments, lit up to the value with a
+        """JARVIS: a 270° dial of 27 segments, lit up to the value with a
         glow, an inner hairline ring, the figure in the middle and the name in
         the open mouth. Amber from 85 %, where a reading wants a look."""
         p = QPainter(self)
@@ -1626,7 +1626,52 @@ class TaskRow(QWidget):
         p.end()
 
 
-# ── Mark 58 Deck ──────────────────────────────────────────────────────────────
+# ── JARVIS Deck ──────────────────────────────────────────────────────────────
+
+class GlassPanel(HoloPanel):
+    """Rounded dashboard panel with a translucent blue glass surface."""
+
+    def paintEvent(self, event):
+        from gui.look import LOOK
+
+        if not LOOK.hud:
+            super().paintEvent(event)
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+        fill = QLinearGradient(0, 0, 0, box.height())
+        fill.setColorAt(0, with_alpha(blend(C.PRI, .13), min(.95, .74 * LOOK.glass)))
+        fill.setColorAt(.38, with_alpha(C.PANEL, min(.97, .85 * LOOK.glass)))
+        fill.setColorAt(1, with_alpha(blend(C.PRI, .10), min(.96, .72 * LOOK.glass)))
+        p.setBrush(QBrush(fill))
+        edge = QLinearGradient(0, 0, 0, box.height())
+        edge.setColorAt(0, with_alpha(C.PRI, .56))
+        edge.setColorAt(.46, with_alpha(C.PRI, .20))
+        edge.setColorAt(1, with_alpha(C.PRI, .50))
+        p.setPen(QPen(QBrush(edge), 1.2))
+        p.drawRoundedRect(box, 12, 12)
+        if not self._title:
+            return
+        p.setFont(px_font(12, QFont.Weight.DemiBold))
+        p.setPen(QColor(C.WHITE))
+        right = self._header_right()
+        title = self._title.title()
+        code_w = 0
+        if self._code:
+            p.setFont(px_font(9, QFont.Weight.DemiBold))
+            code_w = p.fontMetrics().horizontalAdvance(self._code) + 9
+            p.setPen(QColor(C.PRI))
+            p.drawText(QRectF(right - code_w, 0, code_w, 32),
+                       Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, self._code)
+        p.setFont(px_font(12, QFont.Weight.DemiBold))
+        p.setPen(QColor(C.WHITE))
+        room = max(0, int(right - code_w - 18))
+        title = p.fontMetrics().elidedText(title, Qt.TextElideMode.ElideRight, room)
+        p.drawText(QRectF(12, 0, room, 32), Qt.AlignmentFlag.AlignVCenter, title)
+        p.setPen(QPen(with_alpha(C.PRI, .20), 1))
+        p.drawLine(QLineF(11, 31, box.right() - 11, 31))
+
 
 class AppTiles(QWidget):
     """The open apps as tiles (Windows: the taskbar's own list, never the
@@ -1635,7 +1680,7 @@ class AppTiles(QWidget):
     picked = pyqtSignal(str)
     COLS, MOST = 2, 6
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, *, columns=COLS):
         super().__init__(parent)
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
@@ -1648,13 +1693,13 @@ class AppTiles(QWidget):
             b.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.2))
             b.clicked.connect(lambda _=False, i=i: self._click(i))
             b.hide()
-            self._grid.addWidget(b, i // self.COLS, i % self.COLS)
+            self._grid.addWidget(b, i // columns, i % columns)
             self._tiles.append(b)
         self._names: list[str] = []
         self._empty = QLabel("No other apps are open.")
         self._empty.setFont(px_font(10))
         self._empty.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        self._grid.addWidget(self._empty, self.MOST, 0, 1, self.COLS)
+        self._grid.addWidget(self._empty, self.MOST, 0, 1, columns)
 
     def _click(self, i: int) -> None:
         if i < len(self._names):
@@ -1685,7 +1730,7 @@ class AppTiles(QWidget):
 
 
 class FrameDecor(QWidget):
-    """The Mark 58 HUD frame over any pop-up: corner brackets, a lit top edge
+    """The JARVIS HUD frame over any pop-up: corner brackets, a lit top edge
     and faint scanlines, drawn on a transparent layer that follows the pop-up's
     size and stays on top of its contents. Clicks go straight through, so
     nothing about the pop-up itself changes - one line gives a panel the look:

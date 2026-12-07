@@ -71,6 +71,7 @@ from actions.background_monitor import (
     add_monitor, remove_monitor, list_monitors, check_all as monitor_check_all,
 )
 from actions.web_search        import _news as _fetch_news_sync
+from core.briefing             import DEFAULT_TOPIC as DEFAULT_NEWS_TOPIC
 from memory.config_manager     import (
     get_brief_enabled, get_media_resolution, get_proactive_audio_enabled,
     get_push_to_talk_enabled, get_thinking_enabled, get_turn_tuning, get_voice,
@@ -487,7 +488,7 @@ TOOL_DECLARATIONS = [
                     )
                 },
                 "key":   {"type": "STRING", "description": "Short snake_case key (e.g. name, favorite_food, sister_name)"},
-                "value": {"type": "STRING", "description": "Concise value in English (e.g. Fatih, pizza, older sister)"},
+                "value": {"type": "STRING", "description": "Concise value in English (e.g. Alex, pizza, older sister)"},
             },
             "required": ["category", "key", "value"]
         }
@@ -1226,13 +1227,17 @@ class JarvisLive:
                              daemon=True, name="dashboard-firewall").start()
         except Exception as e:
             print(f"[Dashboard] Firewall check skipped: {e}")
-        key    = self._dashboard.new_key()
-        url    = self._dashboard.get_url()
+        self._dashboard.refresh_address()
+        bind_error = getattr(self._dashboard, "_bind_error", "") or ""
+        url = self._dashboard.get_url()
+        if url.startswith(("http://127.", "https://127.")):
+            bind_error = "No local network address found. Connect your PC and phone to the same network."
+        key = self._dashboard.new_key() if not bind_error else ""
         manual = self._dashboard.get_manual_url()
         # The bind error travels with the URL because the UI has no reference to
         # this object — it only ever sees what this callback returns.
-        return (url, key, f"{url}/auto-login?key={key}", manual,
-                getattr(self._dashboard, "_bind_error", "") or "")
+        pairing_url = f"{url}/login#pair={key}" if key else ""
+        return (url, key, pairing_url, manual, bind_error)
 
     def _on_text_command(self, text: str):
         if not self._loop or not self.session:
@@ -2270,7 +2275,7 @@ class JarvisLive:
         # the briefing as it always was.
         options   = options or {}
         want_news = options.get("news", True) is not False
-        topic     = str(options.get("news_topic") or "").strip() or "top world news today"
+        topic     = str(options.get("news_topic") or "").strip() or DEFAULT_NEWS_TOPIC
         extra     = str(options.get("extra") or "").strip()
 
         # Start fetching news immediately — runs in parallel while phase 1 plays
@@ -2373,12 +2378,10 @@ class JarvisLive:
                           f"{extra} — do it now, using tools if it needs them.{lang_str}")
                 elif not failed:
                     # Show on UI content panel immediately
-                    default_topic = topic == "top world news today"
-                    self.ui.show_content("NEWS — top world news today" if default_topic else "NEWS",
-                                         news_text)
+                    self.ui.show_content("TRENDING GHANAIAN NEWS", news_text)
 
                     p2 = (
-                        f"[BRIEFING] Here are today's news headlines ({topic}):\n{news_text}\n\n"
+                        f"[BRIEFING] Here are recent Ghanaian headlines:\n{news_text}\n\n"
                         "Pick ONE headline, summarise it in one sentence, then say the full list "
                         f"is displayed on screen.{no_tools}{extra_clause}{lang_str}"
                     )

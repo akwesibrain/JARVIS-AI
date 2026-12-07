@@ -1,0 +1,23 @@
+name: jarvis-workspace
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: jarvis
+      POSTGRES_USER: jarvis
+      POSTGRES_PASSWORD_FILE: /run/secrets/workspace_db_password
+    secrets:
+      - workspace_db_password
+    volumes:
+      - workspace_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "jarvis", "-d", "jarvis"]
+      interval: 3s
+      timeout: 3s
+      retries: 12
+secrets:
+  workspace_db_password:
+    file: ./config/workspace_db_password
+volumes:
+  workspace_data:

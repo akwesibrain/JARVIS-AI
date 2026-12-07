@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget, QProgressBar, QSlider,
 )
 
+from core.edition import COMPANY_NAME
 from gui.theme import (
     C,
     HoloAvatar,
@@ -61,6 +62,7 @@ class HudCanvas(QWidget):
 
         # The holographic head that fills the HUD. If it could not be imported
         # we fall back to the old glowing core so the panel is never empty.
+        self.face_only_view = None
         self._avatar = None
         if HoloAvatar is not None:
             try:
@@ -119,7 +121,7 @@ class HudCanvas(QWidget):
         self._base_scale = 1.0    # slow "breathing" target; amp is added per-frame
         self._base_halo  = 55.0
 
-        # Mark 58 HUD: motion phase (scaled by the user's motion choice), the
+        # JARVIS HUD: motion phase (scaled by the user's motion choice), the
         # start-up build, the lines to the panels and the cursor's pull.
         self._mphase = 0.0
         self._boot_t0 = None
@@ -362,7 +364,8 @@ class HudCanvas(QWidget):
         except Exception:
             pass
 
-        if self._avatar is not None and self.hud_style == "face":
+        face_only = self.face_only_view is not None and self.face_only_view.isVisible()
+        if self._avatar is not None and (self.hud_style == "face" or face_only):
             self._avatar.step(dt, amp, speaking=self.speaking,
                               muted=self.muted, state=self.state,
                               v_open=v_open, v_wide=v_wide or 0.0,
@@ -421,7 +424,9 @@ class HudCanvas(QWidget):
             # rendering the avatar into it is pure waste — and this app is meant
             # to sit running all day. The animation state above keeps stepping,
             # so it picks up mid-motion instead of snapping when you come back.
-            if self._on_screen():
+            if face_only:
+                self.face_only_view.update()
+            elif self._on_screen():
                 self.update()
 
     def _on_screen(self) -> bool:
@@ -473,7 +478,7 @@ class HudCanvas(QWidget):
         metrics timer, every 2 s)."""
         self._ro = (max(0.0, min(100.0, float(cpu))), max(0.0, min(100.0, float(mem))), str(net or ""))
 
-    # ── Mark 58 HUD helpers ──────────────────────────────────────────────────
+    # ── JARVIS HUD helpers ──────────────────────────────────────────────────
     def set_connectors(self, lines) -> None:
         """The lines from the panels to the core, in this widget's space, for
         the pulses that run along them."""
@@ -527,7 +532,7 @@ class HudCanvas(QWidget):
         return cx, band_t + band_h / 2.0, r
 
     def _paint_deck(self, p: QPainter, cx0: float, cy0: float, r: float) -> None:
-        """Mark 58's centrepiece, from the outside in: a bearing scale, a
+        """JARVIS's centrepiece, from the outside in: a bearing scale, a
         segmented ring with a running highlight, the computer's own CPU and
         memory as arcs (the assistant's name and the release written in the
         gaps), a radar sweep, two tilted orbits, three broken rings, a
@@ -656,7 +661,7 @@ class HudCanvas(QWidget):
                 fs = max(8.0, min(11.0, r * 0.034))
                 name = str(self._assistant_name or "").upper()[:18]
                 arc_text(c, " ".join(name), rr, -90.0, fs, with_alpha(C.WHITE, 0.85))
-                arc_text(c, "MARK  LVIII", rr, 90.0, fs * 0.85, with_alpha(main, 0.6), bottom=True)
+                arc_text(c, COMPANY_NAME.upper(), rr, 90.0, fs * 0.72, with_alpha(main, 0.6), bottom=True)
             if net and r > 120 and b >= 1.0:
                 p.setFont(px_font(9, mono=True))
                 p.setPen(QPen(with_alpha(main, 0.65)))
@@ -957,6 +962,46 @@ class HudCanvas(QWidget):
                     break
                 d -= ln
 
+    def _paint_face_stage(self, p, cx, cy, r, tint):
+        """An illuminated stand and segmented halo around the live avatar."""
+        p.save()
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        halo_y = cy - r * .19
+        for scale, alpha in ((1.18, .30), (1.31, .13), (1.44, .10)):
+            radius = min(r * scale, self.width() * .47)
+            p.setPen(QPen(with_alpha(tint, alpha), 1))
+            ring = QRectF(cx - radius, halo_y - radius, 2 * radius, 2 * radius)
+            p.drawEllipse(ring)
+        radius = min(r * 1.31, self.width() * .47)
+        ring = QRectF(cx - radius, halo_y - radius, 2 * radius, 2 * radius)
+        phase = int(self._mphase * 12)
+        p.setPen(QPen(with_alpha(tint, .67), 2))
+        for angle, length in ((18, 47), (113, 26), (203, 52), (308, 25)):
+            p.drawArc(ring, ((angle + phase) % 360) * 16, length * 16)
+
+        base_y = cy + (self._avatar.SPAN - 1) * r - 3
+        stand = min(r * 1.18, self.width() * .40)
+        for dy, opacity in ((0, .80), (5, .30), (9, .16)):
+            p.setPen(QPen(with_alpha(tint, opacity), 1.4))
+            p.drawEllipse(QRectF(cx - stand, base_y + dy - 4, 2 * stand, 8))
+        p.restore()
+
+    def _paint_avatar(self, p, cx, cy, radius, *, stage=False):
+        main = qcol(C.MUTED_C if self.muted else C.PRI)
+        if self.muted:
+            accent = main
+        elif self.speaking:
+            accent = qcol(C.ACC)
+        elif self.state in ("THINKING", "PROCESSING"):
+            accent = qcol(C.ACC2)
+        elif self.state == "LISTENING":
+            accent = qcol(C.GREEN)
+        else:
+            accent = main
+        if stage:
+            self._paint_face_stage(p, cx, cy, radius, main)
+        self._avatar.paint(p, cx, cy, radius, main, accent, qcol(C.BG))
+
     def paintEvent(self, _):
         p = QPainter(self)
         if not p.isActive():      # device not ready (e.g. 0-size during layout) — skip cleanly
@@ -983,19 +1028,7 @@ class HudCanvas(QWidget):
         elif self._avatar is not None and self.hud_style == "face":
             r_head = min(fw * 0.355, band_h / (self._avatar.SPAN + 0.08))
             head_cy = band_t + (band_h - self._avatar.SPAN * r_head) / 2.0 + r_head
-            if self.muted:
-                main = acc = qcol(C.MUTED_C)
-            else:
-                main = qcol(C.PRI)
-                if self.speaking:
-                    acc = qcol(C.ACC)
-                elif self.state in ("THINKING", "PROCESSING"):
-                    acc = qcol(C.ACC2)
-                elif self.state == "LISTENING":
-                    acc = qcol(C.GREEN)
-                else:
-                    acc = qcol(C.PRI)
-            self._avatar.paint(p, cx, head_cy, r_head, main, acc, qcol(C.BG))
+            self._paint_avatar(p, cx, head_cy, r_head, stage=hud)
         elif self._reactor is not None:
             ext = Reactor3D.TOP + Reactor3D.BOTTOM
             r = min(W * 0.25, band_h / ext)
@@ -1095,3 +1128,34 @@ class HudCanvas(QWidget):
                 p.fillRect(QRectF(x, wy + 1.5, w, hgt * 0.45), blend(c, 0.30))
 
         p.end()   # end deterministically so the backing store never flushes an active painter
+
+
+class FaceOnlyView(QWidget):
+    """A second view of the same animated face, with a plain background."""
+
+    exit_requested = pyqtSignal()
+
+    def __init__(self, hud):
+        super().__init__()
+        self._hud = hud
+        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
+        self.setAccessibleName("Face only. Press F2 to return to the dashboard.")
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), qcol(C.BG))
+        avatar = self._hud._avatar
+        if avatar is None:
+            return
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        radius = min(self.width() * .37, self.height() * .85 / avatar.SPAN)
+        top = (self.height() - avatar.SPAN * radius) / 2
+        self._hud._paint_avatar(p, self.width() / 2, top + radius, radius)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.exit_requested.emit()
+            event.accept()
+        else:
+            super().mouseDoubleClickEvent(event)

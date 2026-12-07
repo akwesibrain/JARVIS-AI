@@ -30,6 +30,7 @@
       background: rgba(7,9,15,0.95);
     }
     .logo { font-size: 15px; font-weight: 700; letter-spacing: 6px; }
+    .powered-by { font-size: 11px; opacity: .85; }
     .logo em { color: var(--accent); font-style: normal; }
     .pill {
       display: flex; align-items: center; gap: 6px; padding: 4px 11px;
@@ -135,7 +136,10 @@
 <body>
   <div id="toast"></div>
   <header>
-    <div class="logo"><em>J</em>ARVIS</div>
+    <div>
+      <div class="logo"><em>J</em>ARVIS</div>
+      <div class="powered-by">Powered by NexBridge Technologies</div>
+    </div>
     <div class="pill" id="pill"><span class="dot"></span><span id="st">Connecting</span></div>
     <div class="enc-badge" id="enc">AES-GCM</div>
     <div class="spacer"></div>

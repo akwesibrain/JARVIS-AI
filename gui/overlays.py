@@ -1730,7 +1730,7 @@ class RemoteKeyOverlay(QWidget):
 
         self._update_qr(auto_login_url)
 
-        lay.addWidget(_lbl("Scan with phone camera to connect instantly", 8, color=C.TEXT_DIM))
+        lay.addWidget(_lbl("Scan with your phone camera, then tap Connect", 8, color=C.TEXT_DIM))
 
         # THE ONE FAILURE THAT LOOKS LIKE THE SERVER BEING OFF.
         #
@@ -1846,7 +1846,7 @@ class RemoteKeyOverlay(QWidget):
             import qrcode as _qrmod
             from io import BytesIO
             qr = _qrmod.QRCode(
-                box_size=5, border=2,
+                box_size=5, border=4,
                 error_correction=_qrmod.constants.ERROR_CORRECT_M,
             )
             qr.add_data(url)
@@ -1856,11 +1856,13 @@ class RemoteKeyOverlay(QWidget):
             img.save(buf, format="PNG")
             px = QPixmap()
             px.loadFromData(buf.getvalue())
-            self._qr_label.setPixmap(
-                px.scaled(170, 170,
-                          Qt.AspectRatioMode.KeepAspectRatio,
-                          Qt.TransformationMode.SmoothTransformation)
-            )
+            modules = len(qr.get_matrix())
+            side = modules * max(1, 168 // modules)
+            self._qr_label.setStyleSheet("background: white; border-radius: 10px;")
+            self._qr_label.setPixmap(px.scaled(
+                side, side, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.FastTransformation,
+            ))
         except ImportError:
             self._qr_label.setText("pip install\nqrcode[pil]")
             self._qr_label.setFont(hud_font(8))
@@ -1908,6 +1910,12 @@ class RemoteKeyOverlay(QWidget):
                 url    = result[0]
                 key    = result[1]
                 auto   = result[2] if len(result) >= 3 else ""
+                if not key:
+                    self._update_qr("")
+                    self._key_lbl.setText("UNAVAILABLE")
+                    self._timer_lbl.setText(result[4] if len(result) >= 5 else "Dashboard unavailable.")
+                    self._ctimer.stop()
+                    return
                 manual = result[3] if len(result) >= 4 else url
                 self._manual_url     = manual or url
                 self._url_lbl.setText(self._manual_url)
@@ -1935,7 +1943,7 @@ class RemoteKeyOverlay(QWidget):
         self.closed.emit()
 
 
-# ── Mark 58: every pop-up wears the HUD frame (gui/widgets.FrameDecor) ───────
+# ── JARVIS: every pop-up wears the HUD frame (gui/widgets.FrameDecor) ───────
 from gui.widgets import FrameDecor as _FrameDecor  # noqa: E402
 
 

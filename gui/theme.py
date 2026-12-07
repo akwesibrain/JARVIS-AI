@@ -16,6 +16,8 @@ from pathlib import Path
 
 import psutil
 
+from core.edition import COMPANY_NAME
+
 if platform.system() == "Windows":
     _WIN_HIDE: dict = {"creationflags": subprocess.CREATE_NO_WINDOW}
 else:
@@ -83,10 +85,10 @@ def _read_full_config() -> dict:
         return {}
 
 
-# Single source of truth for the release name — the window title, the header
+# Shared branding — the window title, the header
 # badge and the readme must never disagree again.
-APP_VERSION  = "MARK LVIII"
-APP_PROTOCOL = APP_VERSION.split()[-1]
+APP_VERSION = COMPANY_NAME
+APP_PROTOCOL = "JARVIS"
 
 _DEFAULT_W, _DEFAULT_H = 980, 700
 _MIN_W,     _MIN_H     = 820, 580
@@ -108,7 +110,7 @@ class C:
     PRI_GHO   = "#001f2e"
     ACC       = "#ff6b00"
     ACC2      = "#ffcc00"
-    # Mark 58 Deck: what needs attention (a value running high, the voice while
+    # JARVIS Deck: what needs attention (a value running high, the voice while
     # it speaks). Not linked to the accent the user picks, on purpose: amber
     # has to stay amber against any cyan, green or violet.
     AMB       = "#ffb547"

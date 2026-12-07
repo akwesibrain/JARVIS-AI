@@ -3,10 +3,14 @@ core/edition.py — which program this is, for plugins that ask.
 
 Plugins written for Torvis (the same plugin file runs in both) check
 `edition.is_product()` to switch off what only the paid product has (the relay,
-the licence, the phone service). Jarvis is the open-source program: never the
+the licence, the phone service). Jarvis is the standalone program: never the
 product, named Jarvis, no relay.
 """
 from __future__ import annotations
+
+
+COMPANY_NAME = "NexBridge Technologies"
+POWERED_BY = f"Powered by {COMPANY_NAME}"
 
 
 def load() -> dict:
@@ -26,7 +30,7 @@ def name() -> str:
 
 
 def mark() -> str:
-    return "Mark LVIII"
+    return COMPANY_NAME
 
 
 def relay() -> dict:

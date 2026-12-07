@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import psutil
@@ -35,8 +36,6 @@ from PyQt6.QtWidgets import (
 
 from gui.theme import (
     API_FILE,
-    APP_PROTOCOL,
-    APP_VERSION,
     C,
     CONFIG_DIR,
     DEFAULT_UI_COLOR,
@@ -44,13 +43,9 @@ from gui.theme import (
     QAudioOutput,
     QGraphicsVideoItem,
     QMediaPlayer,
-    _DEFAULT_H,
-    _DEFAULT_W,
-    _LEFT_W,
     _MIN_H,
     _MIN_W,
     _OS,
-    _RIGHT_W,
     _read_full_config,
     apply_ui_accent,
     current_palette,
@@ -59,9 +54,8 @@ from gui.theme import (
 from gui.metrics import (
     _metrics,
 )
-from gui.hud import (
-    HudCanvas,
-)
+from gui.hud import FaceOnlyView, HudCanvas
+from gui.command_palette import CommandPalette
 from gui.widgets import (
     FileDropZone,
     LogWidget,
@@ -89,11 +83,12 @@ from gui.providers_panel import (
 from PyQt6.QtWidgets import QGridLayout
 
 from gui.style import DISPLAY_CSS, btn_css, hud_font, px_font, scroll_css
+from core.edition import POWERED_BY
 from gui.look import LOOK, AppearanceOverlay, Dock, DockButton, HudRoot, connector
 from gui.overlays import _framed as _hud_framed
 _hud_framed(AppearanceOverlay)
 from gui.widgets import (AppTiles, ArcLogo, CommandFrame, DataRow, HeaderBar,
-                         HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
+                         GlassPanel, HoloPanel, IconButton, PanelText, RingGauge, RoutineRow, Sparkline,
                          StateChip, StatusStrip, TaskRow)
 
 
@@ -136,15 +131,13 @@ class MainWindow(QMainWindow):
         if _ui_color and _ui_color.lower() != DEFAULT_UI_COLOR:
             apply_ui_accent(_ui_color)
 
-        self.setWindowTitle(f"{_display} — {APP_VERSION}")
+        self.setWindowTitle(f"{_display} — {POWERED_BY}")
         self.setMinimumSize(_MIN_W, _MIN_H)
-        self.resize(_DEFAULT_W, _DEFAULT_H)
-
         screen = QApplication.primaryScreen().availableGeometry()
-        self.move(
-            (screen.width()  - _DEFAULT_W) // 2,
-            (screen.height() - _DEFAULT_H) // 2,
-        )
+        width = max(_MIN_W, min(1280, screen.width() - 48))
+        height = max(_MIN_H, min(780, screen.height() - 56))
+        self.resize(width, height)
+        self.move(screen.center() - self.rect().center())
 
         self.on_text_command   = None
         self.on_remote_clicked = None   # callable: () -> (url, key) | None
@@ -164,25 +157,44 @@ class MainWindow(QMainWindow):
         self._remote_overlay: RemoteKeyOverlay | None = None
         self._customize_overlay: CustomizeOverlay | None = None
 
-        # Mark 58: the window's ground is painted (gui/look.HudRoot) and
+        # JARVIS: the window's ground is painted (gui/look.HudRoot) and
         # every panel on it is transparent, so the whole window is one scene.
         central = HudRoot()
         self.setCentralWidget(central)
 
-        root = QVBoxLayout(central)
+        shell = QVBoxLayout(central)
+        shell.setContentsMargins(0, 0, 0, 0)
+        self._view_stack = QStackedWidget()
+        shell.addWidget(self._view_stack)
+        self._dashboard_view = QWidget()
+        self._view_stack.addWidget(self._dashboard_view)
+        root = QVBoxLayout(self._dashboard_view)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
         root.addWidget(self._build_header())
+        root.addWidget(self._build_top_bar())
+
+        dashboard = QHBoxLayout()
+        dashboard.setContentsMargins(12, 10, 12, 8)
+        dashboard.setSpacing(10)
+        self._navigation = self._build_navigation()
+        dashboard.addWidget(self._navigation)
+        workspace = QVBoxLayout()
+        workspace.setSpacing(10)
+        dashboard.addLayout(workspace, 1)
 
         body = QHBoxLayout()
-        body.setContentsMargins(10, 10, 10, 10)
         body.setSpacing(10)
-
-        self._left_panel = self._build_left_panel()
-        body.addWidget(self._left_panel, stretch=0)
+        workspace.addLayout(body, 1)
+        self._conversation = self._build_conversation()
+        body.addWidget(self._conversation)
 
         # Center column: HUD + resizable content panel via QSplitter
         self.hud = HudCanvas(face_path, _display)
+        self._face_only_view = FaceOnlyView(self.hud)
+        self._face_only_view.exit_requested.connect(self._toggle_face_only)
+        self.hud.face_only_view = self._face_only_view
+        self._view_stack.addWidget(self._face_only_view)
         self.hud.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self._content_panel = self._build_content_panel()
         self._quiz_panel = self._build_quiz_panel()
@@ -373,10 +385,11 @@ class MainWindow(QMainWindow):
         self._hud_cam_stack.currentChanged.connect(lambda *_a: self._update_connectors())
         body.addWidget(self._center_split, stretch=5)
 
-        self._right_panel = self._build_right_panel()
-        body.addWidget(self._right_panel, stretch=0)
+        self._operations = self._build_operations()
+        body.addWidget(self._operations)
+        workspace.addLayout(self._build_utility_row())
 
-        root.addLayout(body, stretch=1)
+        root.addLayout(dashboard, stretch=1)
         root.addWidget(self._build_footer())
 
         # Quick-access drawer (floating overlay, built after central widget layout is done)
@@ -400,7 +413,7 @@ class MainWindow(QMainWindow):
         self._metric_tmr.start(2000)
         self._update_metrics()
 
-        # Mark 58: the open apps, every 3 s, looked up on a worker thread and
+        # JARVIS: the open apps, every 3 s, looked up on a worker thread and
         # handed back by signal.
         self._apps_sig.connect(self._show_apps)
         self._apps_busy = False
@@ -434,11 +447,17 @@ class MainWindow(QMainWindow):
         self._review_sig.connect(self._show_review)
         self._cam_stop = threading.Event()
 
+        from gui.gmail_watch import GmailWatch
+        self.on_gmail_notice = None
+        self._gmail_watch = GmailWatch(self)
+        self._gmail_watch.arrived.connect(self._on_gmail_arrived)
+        self._gmail_watch.failed.connect(lambda message: self._log.append_log(f"SYS: {message}"))
+
         # Camera preview overlay (child of central widget, positioned in resizeEvent)
-        self._cam_preview = _CameraPreview(self.centralWidget())
+        self._cam_preview = _CameraPreview(self._dashboard_view)
 
         # Clipboard panel (child of central widget, bottom-center)
-        self._clipboard_panel = ClipboardPanel(self.centralWidget())
+        self._clipboard_panel = ClipboardPanel(self._dashboard_view)
         self._clipboard_panel.action_requested.connect(self._on_clipboard_action)
         QApplication.clipboard().dataChanged.connect(self._on_clipboard_changed)
 
@@ -456,10 +475,16 @@ class MainWindow(QMainWindow):
         sc_mute.activated.connect(self._toggle_mute)
         sc_full = QShortcut(QKeySequence("F11"), self)
         sc_full.activated.connect(self._toggle_fullscreen)
+        sc_face = QShortcut(QKeySequence("F2"), self)
+        sc_face.activated.connect(self._toggle_face_only)
+        sc_commands = QShortcut(QKeySequence("Ctrl+K"), self)
+        sc_commands.activated.connect(self._open_command_palette)
         sc_intr = QShortcut(QKeySequence("Escape"), self)
         sc_intr.activated.connect(self._do_interrupt)
 
-        # Mark 58: the start-up build, and the lines from the panels to the core.
+        self._fit_side_columns()
+
+        # JARVIS: the start-up build, and the lines from the panels to the core.
         self._appearance_overlay = None
         LOOK.on_change(lambda _k: self._on_look_changed(_k))
         QTimer.singleShot(0, self._update_connectors)
@@ -468,14 +493,16 @@ class MainWindow(QMainWindow):
     def _show_camera_frame(self, img_bytes: bytes):
         """Slot — display camera preview overlay (main thread)."""
         self._cam_preview.show_frame(img_bytes)
-        cw = self.centralWidget()
-        pw = _CameraPreview._W
-        ph = self._cam_preview.height()
-        self._cam_preview.setGeometry(
-            cw.width() - self._right_panel.width() - pw - 22,
-            cw.height() - ph - 28,
-            pw, ph,
-        )
+        self._position_camera_preview()
+
+    def _position_camera_preview(self):
+        stack = self._hud_cam_stack
+        origin = stack.mapTo(self.centralWidget(), QPoint(0, 0))
+        width = min(_CameraPreview._W, stack.width() - 16)
+        height = self._cam_preview.height() or _CameraPreview._H
+        self._cam_preview.setGeometry(origin.x() + stack.width() - width - 8,
+                                      origin.y() + stack.height() - height - 8,
+                                      width, height)
 
     # --- Live camera stream in HUD area ------------------------------------
     def _on_cam_stream(self, start: bool) -> None:
@@ -1153,6 +1180,21 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._log.append_log(f"ERR: Shortcut failed — {e}")
 
+    def _toggle_face_only(self):
+        if self._view_stack.currentWidget() is self._face_only_view:
+            self._view_stack.setCurrentWidget(self._dashboard_view)
+            self._position_camera_preview()
+            QTimer.singleShot(0, self._update_connectors)
+            return
+        if self.hud._avatar is None:
+            self._log.append_log("SYS: The 3D face could not be loaded.")
+            return
+        self._close_setup()
+        self._close_controls()
+        self._close_popups()
+        self._view_stack.setCurrentWidget(self._face_only_view)
+        self._face_only_view.setFocus()
+
     def _toggle_fullscreen(self):
         if self.isFullScreen():
             self.showNormal()
@@ -1166,14 +1208,7 @@ class MainWindow(QMainWindow):
         for ov in self._popups():
             if ov.isVisible():
                 self._fit_popup(ov)
-        # Camera preview — bottom-right corner of the center/HUD area
-        pw = _CameraPreview._W
-        ph = self._cam_preview.height() or _CameraPreview._H
-        self._cam_preview.setGeometry(
-            cw.width() - self._right_panel.width() - pw - 22,
-            cw.height() - ph - 28,
-            pw, ph,
-        )
+        self._position_camera_preview()
         # Clipboard panel — bottom-center
         if hasattr(self, '_clipboard_panel') and self._clipboard_panel.isVisible():
             self._position_clipboard_panel()
@@ -1254,7 +1289,7 @@ class MainWindow(QMainWindow):
         self._title_lbl.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
         self._title_lbl.setToolTip(self._subtitle(display))
         name_col.addWidget(self._title_lbl)
-        self._sub_lbl = QLabel(f"{APP_VERSION}  ·  PERSONAL AI SYSTEM")
+        self._sub_lbl = QLabel(POWERED_BY)
         self._sub_lbl.setFont(px_font(9, QFont.Weight.DemiBold, spacing=2.2))
         self._sub_lbl.setStyleSheet(f"color: {C.PRI_DIM}; background: transparent;")
         name_col.addWidget(self._sub_lbl)
@@ -1282,7 +1317,10 @@ class MainWindow(QMainWindow):
         return w
 
     def _tick_clock(self):
-        self._clock_lbl.setText(time.strftime("%H:%M:%S"))
+        now = datetime.now()
+        self._clock_lbl.setText(now.strftime("%H:%M:%S"))
+        if hasattr(self, "_calendar_date"):
+            self._calendar_date.setText(now.strftime("%a, %d %b"))
         self._date_lbl.setText(time.strftime("%a %d %b %Y"))
 
     @staticmethod
@@ -1294,10 +1332,9 @@ class MainWindow(QMainWindow):
         """Side columns grow with the window, within limits, so the centre keeps
         the space a larger window was opened for."""
         W = self.width()
-        if hasattr(self, "_left_panel"):
-            self._left_panel.setFixedWidth(max(190, min(250, int(W * 0.19))))
-        if hasattr(self, "_right_panel"):
-            self._right_panel.setFixedWidth(max(290, min(400, int(W * 0.27))))
+        self._navigation.setFixedWidth(118 if W >= 1080 else 90)
+        self._operations.setFixedWidth(max(166, min(275, int(W * 0.205))))
+        self._conversation.setFixedWidth(max(190, min(350, int(W * 0.245))))
         # The network graph is the first thing to give up its space: below this
         # height the gauges and the task list need it more, and the rate itself
         # is still in STATUS.
@@ -1306,14 +1343,16 @@ class MainWindow(QMainWindow):
         if hasattr(self, "_status_panel"):
             self._status_panel.setVisible(self.height() >= 900 and LOOK.module_on("status"))
         if hasattr(self, "_sys_panel"):
+            self._sys_panel.set_title("SYSTEM MONITOR" if W >= 1080 else "SYSTEM")
             self._sys_panel.setVisible(LOOK.module_on("systems"))
         if hasattr(self, "_apps_panel"):
             self._apps_panel.setVisible(_OS == "Windows" and LOOK.module_on("windows"))
         if hasattr(self, "_tasks_panel"):
             self._tasks_panel.setVisible(LOOK.module_on("tasks"))
-        if hasattr(self, "_left_panel"):
-            self._left_panel.setVisible(any(
-                LOOK.module_on(k) for k in ("systems", "windows", "network", "status", "tasks")))
+        self._calendar.setVisible(W >= 970 and self.height() >= 645)
+        self._operations.setVisible(any(not panel.isHidden() for panel in
+            (self._sys_panel, self._net_panel, self._status_panel,
+             self._tasks_panel, self._calendar)))
         QTimer.singleShot(0, self._update_connectors)
 
     def _refresh_identity_rows(self) -> None:
@@ -1338,10 +1377,9 @@ class MainWindow(QMainWindow):
         self._status_strip.set_items([
             (f"ENGINE · {getattr(self, '_engine_label', 'GEMINI LIVE')}", "GREEN"),
             mic,
-            (f"PROTOCOL · {APP_PROTOCOL}", "PRI"),
         ])
 
-    def _build_left_panel(self) -> QWidget:
+    def _build_operations(self) -> QWidget:
         w = QWidget()
         w.setStyleSheet("background: transparent;")
         w.setFixedWidth(200)
@@ -1349,9 +1387,9 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
-        sysp = HoloPanel("SYSTEMS", "LIVE")
+        sysp = GlassPanel("SYSTEM MONITOR", "LIVE")
         self._sys_panel = sysp
-        sysp.set_side("left", 1)
+        sysp.set_side("right", 1)
         grid_w = QWidget()
         grid_w.setStyleSheet("background: transparent;")
         grid = QGridLayout(grid_w)
@@ -1366,25 +1404,15 @@ class MainWindow(QMainWindow):
         sysp.body.addWidget(grid_w)
         lay.addWidget(sysp)
 
-        # The open apps, as tiles: a click brings that app to the front
-        # (actions/window_control - never the assistant's own windows).
-        self._apps_panel = HoloPanel("WINDOWS", "")
-        self._apps_panel.set_side("left", 2)
-        self._app_tiles = AppTiles()
-        self._app_tiles.picked.connect(self._focus_app)
-        self._apps_panel.body.addWidget(self._app_tiles)
-        self._apps_panel.setVisible(_OS == "Windows")
-        lay.addWidget(self._apps_panel)
-
-        self._net_panel = HoloPanel("NETWORK", "--")
-        self._net_panel.set_side("left", 3)
+        self._net_panel = GlassPanel("NETWORK", "--")
+        self._net_panel.set_side("right", 3)
         self._net_spark = Sparkline(samples=60, floor=0.25)
         self._net_panel.body.addWidget(self._net_spark)
         lay.addWidget(self._net_panel)
 
-        stp = HoloPanel("STATUS", "")
+        stp = GlassPanel("STATUS", "")
         self._status_panel = stp
-        stp.set_side("left", 4)
+        stp.set_side("right", 4)
         os_name = {"Windows": "WINDOWS", "Darwin": "MACOS", "Linux": "LINUX"}.get(_OS, _OS.upper())
         self._row_uptime = DataRow("UPTIME", "--:--", "GREEN")
         self._row_temp = DataRow("CPU TEMP", "--")
@@ -1400,8 +1428,19 @@ class MainWindow(QMainWindow):
 
         # Background tasks (core/tasks). Read from the engine every two seconds —
         # an in-memory list, no disk — and hidden rows cost nothing to paint.
-        self._tasks_panel = HoloPanel("TASKS", "")
-        self._tasks_panel.set_side("left", 5)
+        self._calendar = GlassPanel("CALENDAR & REMINDERS", "", pad=7)
+        self._calendar_date = QLabel()
+        self._calendar_date.setFont(px_font(12, QFont.Weight.DemiBold))
+        self._calendar_date.setStyleSheet(f"color: {C.WHITE}; background: transparent;")
+        self._calendar.body.addWidget(self._calendar_date)
+        self._calendar_next = self._dashboard_button("View scheduled routines",
+                                                     lambda: self._show_task_tab(1))
+        self._calendar_next.setMinimumHeight(24)
+        self._calendar.body.addWidget(self._calendar_next)
+        lay.addWidget(self._calendar)
+
+        self._tasks_panel = GlassPanel("TASKS", "")
+        self._tasks_panel.set_side("right", 5)
         rows_box = QWidget()
         rows_box.setStyleSheet("background: transparent;")
         rows_lay = QVBoxLayout(rows_box)
@@ -1475,13 +1514,14 @@ class MainWindow(QMainWindow):
         self._panel_switch.setFixedSize(76, 20)
         self._panel_switch.setFont(px_font(9, QFont.Weight.DemiBold))
         self._panel_switch.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._panel_switch.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._panel_switch.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._panel_switch.setStyleSheet(btn_css("dim", align="center"))
         self._panel_switch.clicked.connect(self._flip_tasks_panel)
         self._tasks_panel.add_header_widget(self._panel_switch)
         lay.addWidget(self._tasks_panel, stretch=1)
         self._tasks_tmr = QTimer(self)
         self._tasks_tmr.timeout.connect(self._refresh_tasks)
+        self._tasks_tmr.timeout.connect(self._refresh_calendar)
         self._tasks_tmr.start(2000)
         self._refresh_identity_rows()
         return w
@@ -1613,7 +1653,221 @@ class MainWindow(QMainWindow):
             body = head + "\n\n" + "\n".join(lines)
         self._show_content("BACKGROUND TASK", body[:4000])
 
-    def _build_right_panel(self) -> QWidget:
+    def _dashboard_button(self, label, action, *, primary=False):
+        button = QPushButton(label)
+        button.setFont(px_font(11, QFont.Weight.DemiBold))
+        button.setMinimumHeight(30)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        base = C.PRI_GHO if primary else C.PANEL2
+        edge = C.PRI if primary else C.BORDER_B
+        button.setStyleSheet(f"""
+            QPushButton {{ background: {base}; color: {C.WHITE};
+                           border: 1px solid {edge}; border-radius: 8px;
+                           padding: 0 7px; }}
+            QPushButton:hover, QPushButton:focus {{ background: {C.PRI_GHO};
+                                                     border-color: {C.PRI}; }}
+            QPushButton:pressed {{ background: {C.BORDER}; }}
+        """)
+        button.clicked.connect(action)
+        return button
+
+    def _build_top_bar(self) -> QWidget:
+        bar = QWidget()
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(12, 4, 12, 1)
+        layout.setSpacing(7)
+        for label, action in (
+            ("Dashboard", lambda: self._navigation.setFocus()),
+            ("Workspace", lambda: self._open_sql_workspace()),
+            ("Tasks", lambda: self._show_task_tab(0)),
+            ("Automations", lambda: self._show_task_tab(1)),
+        ):
+            layout.addWidget(self._dashboard_button(label, action, primary=label == "Dashboard"))
+        layout.addStretch(1)
+        ask = self._dashboard_button("Ask JARVIS…", lambda: self._input.setFocus())
+        ask.setMinimumWidth(132)
+        layout.addWidget(ask)
+        commands = self._dashboard_button("Commands", self._open_command_palette)
+        commands.setToolTip("Search desktop commands [Ctrl+K]")
+        layout.addWidget(commands)
+        layout.addWidget(self._dashboard_button("Apps", self._open_app_connections))
+        layout.addWidget(self._dashboard_button("Settings", lambda: self._drawer_btn.click()))
+        return bar
+
+    def _on_gmail_arrived(self, count, drafted):
+        message = "You have a new Gmail message." if count == 1 else f"You have {count} new Gmail messages."
+        if drafted:
+            message += (" A reply is ready for your approval in Apps."
+                        if drafted == 1 else f" {drafted} replies are ready for your approval in Apps.")
+        self._log.append_log(f"SYS: {message}")
+        QApplication.alert(self, 4000)
+        if self.on_gmail_notice and not self._muted:
+            self.on_gmail_notice(message)
+
+    def _open_app_connections(self):
+        from gui.app_connections_dialog import AppConnectionsDialog
+
+        dialog = AppConnectionsDialog(self)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def _open_sql_workspace(self, tab=0):
+        from gui.workspace_dialog import WorkspaceDialog
+
+        dialog = WorkspaceDialog(self, tab)
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def _open_command_palette(self):
+        if self._view_stack.currentWidget() is not self._dashboard_view:
+            return
+        commands = (
+            ("Type a message", "chat conversation ask", self._input.setFocus),
+            ("View background tasks", "jobs projects", lambda: self._show_task_tab(0)),
+            ("View scheduled routines", "calendar reminders automations", lambda: self._show_task_tab(1)),
+            ("Open source file", "code workspace preview", self._pick_workspace_file),
+            ("Attach a file or folder", "browse upload files", self._drop_zone._browse),
+            ("Project memory", "remember notes decisions projects SQL", self._open_sql_workspace),
+            ("Search knowledge folders", "local documents text markdown SQL", lambda: self._open_sql_workspace(1)),
+            ("Open existing memory", "facts saved preferences", self._open_memory_panel),
+            ("Connect apps", "integrations Gmail Google Calendar Drive", self._open_app_connections),
+            ("Manage plugins", "extensions integrations", self._open_plugin_manager),
+            ("Audio devices", "speaker microphone settings", self._open_audio_devices),
+            ("Toggle microphone mute", "audio input f4", self._toggle_mute),
+            ("Face only", "focus hide dashboard f2", self._toggle_face_only),
+            ("Toggle fullscreen", "screen maximize f11", self._toggle_fullscreen),
+            ("Appearance", "theme color backdrop style", self._open_appearance),
+            ("Desktop controls", "wake word settings", self._ctrl_btn.click),
+        )
+        palette = CommandPalette(self, commands)
+        try:
+            palette.run()
+        finally:
+            palette.deleteLater()
+
+    def _build_navigation(self) -> QWidget:
+        panel = GlassPanel(pad=7)
+        panel.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        panel.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
+        entries = (
+            ("Chat", lambda: self._input.setFocus()),
+            ("Tasks", lambda: self._show_task_tab(0)),
+            ("Routines", lambda: self._show_task_tab(1)),
+            ("Workspace", lambda: self._pick_workspace_file()),
+            ("Files", lambda: self._drop_zone._browse()),
+            ("Plugins", self._open_plugin_manager),
+            ("Memory", self._open_memory_panel),
+            ("Face only", self._toggle_face_only),
+            ("Appearance", self._open_appearance),
+            ("Controls", lambda: self._ctrl_btn.click()),
+            ("Setup", lambda: self._drawer_btn.click()),
+        )
+        for label, action in entries:
+            panel.body.addWidget(self._dashboard_button(label, action, primary=label == "Chat"))
+        panel.body.addStretch()
+        return panel
+
+    def _refresh_calendar(self):
+        from core.routines.desktop import engine
+
+        scheduler = engine()
+        routines = scheduler.list() if scheduler else []
+        now = time.time()
+        upcoming = sorted((r for r in routines if r.get("enabled") and
+                           (r.get("next_ts") or 0) >= now),
+                          key=lambda r: r["next_ts"])
+        if upcoming:
+            routine = upcoming[0]
+            when = time.strftime("%a %H:%M", time.localtime(routine["next_ts"]))
+            text = f"{when} · {routine['name']}"
+            self._calendar_next.setToolTip(text)
+            room = max(60, self._calendar_next.width() - 18)
+            self._calendar_next.setText(self._calendar_next.fontMetrics().elidedText(
+                text, Qt.TextElideMode.ElideRight, room))
+        else:
+            self._calendar_next.setText("View scheduled routines")
+            self._calendar_next.setToolTip("Open routines and reminders")
+
+    def _show_task_tab(self, index: int):
+        if not LOOK.module_on("tasks"):
+            LOOK.set("modules", {**(LOOK.get("modules") or {}), "tasks": True})
+        if self._tasks_stack.currentIndex() != index:
+            self._flip_tasks_panel()
+        self._panel_switch.setFocus()
+
+    def _build_utility_row(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        workspace = GlassPanel("CODE WORKSPACE", "", pad=7)
+        self._workspace_file = self._dashboard_button("Open source file", self._pick_workspace_file)
+        workspace.body.addWidget(self._workspace_file)
+        self._workspace_preview = QTextEdit()
+        self._workspace_preview.setReadOnly(True)
+        self._workspace_preview.setFont(px_font(10, mono=True))
+        self._workspace_preview.setPlaceholderText("Preview your local code here")
+        self._workspace_preview.setFixedHeight(40)
+        self._workspace_preview.setStyleSheet(f"""
+            QTextEdit {{ color: {C.TEXT}; background: {C.PANEL};
+                         border-radius: 5px; border: 1px solid {C.BORDER}; }}
+        """)
+        workspace.body.addWidget(self._workspace_preview)
+        row.addWidget(workspace, 3)
+
+        files = GlassPanel("FILES & ACCESS", "", pad=7)
+        self._drop_zone = FileDropZone()
+        self._drop_zone.file_selected.connect(self._on_file_selected)
+        files.body.addWidget(self._drop_zone)
+        self._file_hint = QLabel("No file loaded")
+        self._file_hint.setFont(px_font(10))
+        self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
+        self._file_hint.setWordWrap(True)
+        files.body.addWidget(self._file_hint)
+        row.addWidget(files, 2)
+
+        self._apps_panel = GlassPanel("OPEN WINDOWS", "", pad=7)
+        self._app_tiles = AppTiles(columns=3)
+        self._app_tiles.picked.connect(self._focus_app)
+        self._apps_panel.body.addWidget(self._app_tiles)
+        row.addWidget(self._apps_panel, 3)
+
+        controls = GlassPanel("COMPUTER CONTROLS", "", pad=7)
+        buttons = QGridLayout()
+        buttons.setSpacing(6)
+        for n, (label, action) in enumerate((
+            ("Audio", self._open_audio_devices),
+            ("Pair phone", self._open_remote),
+            ("Mute", self._toggle_mute),
+            ("Fullscreen", self._toggle_fullscreen),
+        )):
+            buttons.addWidget(self._dashboard_button(label, action), n // 2, n % 2)
+        controls.body.addLayout(buttons)
+        row.addWidget(controls, 2)
+        return row
+
+    def _pick_workspace_file(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Open source file", str(Path(__file__).resolve().parent.parent),
+            "Source and text (*.py *.js *.ts *.json *.html *.css *.md *.txt *.toml *.yaml);;All files (*)")
+        if not path:
+            return
+        try:
+            with Path(path).open("r", encoding="utf-8-sig") as file:
+                code = file.read(200_001)
+            if "\x00" in code:
+                raise ValueError("Choose a plain-text source file.")
+        except (OSError, UnicodeError, ValueError) as exc:
+            self._workspace_preview.setPlainText(f"Could not preview file: {exc}")
+            return
+        self._workspace_file.setText(Path(path).name)
+        self._workspace_file.setToolTip(path)
+        self._workspace_preview.setPlainText(
+            code[:200_000] + ("\n… preview truncated" if len(code) > 200_000 else ""))
+
+    def _build_conversation(self) -> QWidget:
         w = QWidget()
         w.setStyleSheet("background: transparent;")
         w.setFixedWidth(300)
@@ -1621,36 +1875,27 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
 
-        comm = HoloPanel("COMMUNICATIONS", "LOG")
-        comm.set_side("right", 6)
+        comm = GlassPanel("CONVERSATION", "LOG", pad=7)
+        comm.set_side("left", 6)
         self._comm_panel = comm
         self._log = LogWidget()
         comm.body.addWidget(self._log)
         lay.addWidget(comm, stretch=1)
 
-        cmd = HoloPanel("COMMAND", "INPUT")
-        cmd.set_side("right", 7)
+        cmd = GlassPanel(pad=7)
+        cmd.set_side("left", 7)
         self._cmd_panel = cmd
-        self._drop_zone = FileDropZone()
-        self._drop_zone.file_selected.connect(self._on_file_selected)
-        cmd.body.addWidget(self._drop_zone)
-
-        self._file_hint = QLabel("No file loaded")
-        self._file_hint.setFont(px_font(10))
-        self._file_hint.setStyleSheet(f"color: {C.TEXT_DIM}; background: transparent;")
-        self._file_hint.setWordWrap(True)
-        cmd.body.addWidget(self._file_hint)
 
         cmd.body.addWidget(self._build_input_row())
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        self._mute_btn = IconButton("mic", 38, "MIC ACTIVE", "GREEN")
+        self._mute_btn = IconButton("mic", 38, "MIC ON", "GREEN")
         self._mute_btn.setToolTip("Mute or unmute the microphone  [F4]")
         self._mute_btn.clicked.connect(self._toggle_mute)
         self._style_mute_btn()
         row.addWidget(self._mute_btn, 1)
-        self._interrupt_btn = IconButton("stop", 38, "INTERRUPT", "MUTED_C")
+        self._interrupt_btn = IconButton("stop", 38, "STOP", "MUTED_C")
         self._interrupt_btn.setToolTip("Stop the assistant mid-sentence  [ESC]")
         self._interrupt_btn.clicked.connect(self._do_interrupt)
         row.addWidget(self._interrupt_btn, 1)
@@ -1759,7 +2004,7 @@ class MainWindow(QMainWindow):
             self._wake_btns_sig.emit()
         threading.Thread(target=work, daemon=True, name="wake-state-warm").start()
 
-    # ── Mark 58 Deck: open apps and weather, looked up off the UI thread ──────
+    # ── JARVIS Deck: open apps and weather, looked up off the UI thread ──────
     def _poll_apps(self) -> None:
         if self._apps_busy or not self.isVisible():
             return
@@ -2387,22 +2632,21 @@ class MainWindow(QMainWindow):
         self._fs_btn.clicked.connect(self._toggle_fullscreen)
         dock.finish()
         self._status_strip = dock
-        dock.set_right("F4 MUTE  ·  F11 FULLSCREEN  ·  ESC INTERRUPT")
+        dock.set_right("F2 FACE ONLY  ·  F4 MUTE")
         self._refresh_status_strip()
         return dock
 
-    # ── Mark 58: modules, lines to the core, start-up, appearance ────────────
+    # ── JARVIS: modules, lines to the core, start-up, appearance ────────────
     def _modules(self):
         """(look key, panel, side) for every panel that stands round the core."""
         out = []
-        for key, name in (("systems", "_sys_panel"), ("windows", "_apps_panel"),
-                          ("network", "_net_panel"), ("status", "_status_panel"),
-                          ("tasks", "_tasks_panel")):
+        for key, name in (("systems", "_sys_panel"), ("network", "_net_panel"),
+                          ("status", "_status_panel"), ("tasks", "_tasks_panel")):
             if hasattr(self, name):
-                out.append((key, getattr(self, name), "left"))
-        for name in ("_comm_panel", "_cmd_panel"):
-            if hasattr(self, name):
-                out.append(("", getattr(self, name), "right"))
+                out.append((key, getattr(self, name), "right"))
+        if hasattr(self, "_comm_panel"):
+            out.append(("", self._comm_panel, "left"))
+
         return out
 
     def _update_connectors(self) -> None:
@@ -2564,7 +2808,10 @@ class MainWindow(QMainWindow):
         ov.closed.connect(lambda: setattr(self, '_remote_overlay', None))
         self._show_popup(ov, ow, oh)
         self._remote_overlay = ov
-        self._log.append_log(f"SYS: Remote key generated — manual: {manual or url}")
+        if key:
+            self._log.append_log(f"SYS: Remote key generated — manual: {manual or url}")
+        elif berr:
+            self._log.append_log(f"SYS: Phone pairing unavailable: {berr}")
 
     # ── Auto-start ──────────────────────────────────────────────────────────────
 
@@ -2929,7 +3176,7 @@ class MainWindow(QMainWindow):
         """Update all name/theme-dependent UI elements and persist to config."""
         self._assistant_name = name.strip() or "JARVIS"
         display = self._assistant_name.upper()
-        self.setWindowTitle(f"{display} — {APP_VERSION}")
+        self.setWindowTitle(f"{display} — {POWERED_BY}")
         self._title_lbl.setText(display)
         self._title_lbl.setToolTip(self._subtitle(display))
         self._log._ai_name_lc = self._assistant_name.lower()
@@ -3184,9 +3431,9 @@ class MainWindow(QMainWindow):
 
     def _style_mute_btn(self):
         if self._muted:
-            self._mute_btn.set_look("mic_off", "MIC MUTED", "MUTED_C")
+            self._mute_btn.set_look("mic_off", "MIC OFF", "MUTED_C")
         else:
-            self._mute_btn.set_look("mic", "MIC ACTIVE", "GREEN")
+            self._mute_btn.set_look("mic", "MIC ON", "GREEN")
         self._refresh_status_strip()
 
     def _send(self):

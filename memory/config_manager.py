@@ -195,11 +195,10 @@ def get_hud_style() -> str:
     """Which centrepiece the HUD draws: the animated head, or the reactor core.
 
     Taste, not capability — both render in the same software painter and cost
-    about the same. Defaults to the head because that is what MARK LIV shipped
-    with; anyone who preferred the older look can switch back in ⚙ and the
-    choice survives a restart.
+    about the same. The Deck is the default, and the choice made in
+    Appearance survives a restart.
     """
-    # Mark 58: the Deck is the look a new install starts with; a choice
+    # JARVIS: the Deck is the look a new install starts with; a choice
     # already made (the head, the reactor) is kept.
     v = str(load_api_keys().get("hud_style", "deck")).strip().lower()
     return v if v in HUD_STYLES else "deck"
@@ -673,7 +672,7 @@ def save_providers(mode: str = None, pipeline: dict = None, creds: dict = None,
     _write_config(data)
 
 
-# ── Mark 58: how the interface looks (gui/look.py) ───────────────────────────
+# ── JARVIS: how the interface looks (gui/look.py) ───────────────────────────
 # One dict under "ui_look", so a new option is one default here and nothing
 # else; an unknown or broken value falls back to its default, never an error.
 UI_LOOK_DEFAULTS = {

@@ -103,8 +103,14 @@ class JarvisUI:
         self._app = QApplication.instance() or QApplication(sys.argv)
         self._app.setStyle("Fusion")
         self._win = MainWindow(face_path)
+        self._win.on_gmail_notice = self._speak_gmail_notice
         self.root = _RootShim(self._app)
         self._win.show()
+
+    def _speak_gmail_notice(self, message: str):
+        speak = getattr(self, "request_say", None)
+        if callable(speak):
+            speak(f"Read this Gmail notification aloud in one sentence: {message}")
 
     @property
     def muted(self) -> bool:

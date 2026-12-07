@@ -1,9 +1,12 @@
 #web_search.py
 import json
+import re
 import sys
 import threading
 import time
 from pathlib import Path
+
+from core.briefing import DEFAULT_TOPIC, news_query
 
 # ── Gemini grounding quota circuit breaker ────────────────────────────────────
 # The google_search grounding tool has its own small quota, separate from plain
@@ -143,26 +146,39 @@ def _ddg_search(query: str, max_results: int = 6) -> list[dict]:
     return results
 
 
+_GHANA_REFERENCE = re.compile(
+    r"\b(?:Ghana(?:ian)?s?|Accra|Kumasi|Tamale|Takoradi|Tema|Sunyani|Koforidua|"
+    r"Bolgatanga|Ashanti|Ghana\s+cedis?|Black Stars)\b", re.IGNORECASE,
+)
+
+
 def _ddg_news(query: str, max_results: int = 8) -> list[dict]:
-    """DDG news search — returns actual articles, not website homepages."""
-    DDGS = _get_ddgs()
-    results = []
+    """Return recent, Ghana-related articles in provider relevance order."""
+    if max_results <= 0:
+        return []
+    topic = news_query(query).removeprefix(DEFAULT_TOPIC).lstrip(": ")
+    scoped_query = f"Ghana {topic}" if topic else "Ghana news"
+    rows = []
+    seen = set()
     try:
-        with DDGS() as ddgs:
-            for r in ddgs.news(query, max_results=max_results):
-                results.append({
-                    "title":   r.get("title",  ""),
-                    "snippet": r.get("body",   ""),
-                    "url":     r.get("url",    ""),
-                    "source":  r.get("source", ""),
-                })
-    except Exception as e:
-        print(f"[WebSearch] ⚠️ DDG news() failed ({e}) — falling back to text search")
-    # Also covers the legacy-package case, where news() returns an empty list
-    # instead of raising.
-    if not results:
-        results = _ddg_search(query, max_results=max_results)
-    return results
+        with _get_ddgs()() as ddgs:
+            for item in ddgs.news(scoped_query, timelimit="w", max_results=max_results * 3):
+                title = (item.get("title") or "").strip()
+                snippet = (item.get("body") or "").strip()
+                url = (item.get("url") or "").strip()
+                key = title.casefold()
+                if not title or not url or key in seen:
+                    continue
+                if not _GHANA_REFERENCE.search(f"{title} {snippet}"):
+                    continue
+                seen.add(key)
+                rows.append({"title": title, "snippet": snippet, "url": url,
+                             "source": item.get("source") or ""})
+                if len(rows) >= max_results:
+                    break
+    except Exception as exc:
+        print(f"[WebSearch] Ghana news search failed: {exc}")
+    return rows
 
 
 def _ddg_images(query: str, max_results: int = 12) -> list[dict]:
@@ -192,8 +208,7 @@ def search_results(query: str, max_results: int = 6, region: str = "") -> list[d
 
 
 def news_results(query: str, max_results: int = 8, region: str = "", language: str = "") -> list[dict]:
-    """[{title, snippet, url, source}] of news articles (a web search when
-    there is no news for it)."""
+    """[{title, snippet, url, source}] of recent Ghanaian news articles."""
     return _ddg_news(query, max_results=max_results)
 
 
@@ -236,47 +251,6 @@ def _format_news(query: str, results: list[dict]) -> str:
 
 # ── Briefing helper ────────────────────────────────────────────────────────────
 
-def _gemini_headlines(n: int = 5) -> tuple[list[str], str]:
-    """
-    Fetches current headlines via Gemini grounded search.
-    Optimised for speed: minimal prompt + strict token cap.
-    Returns (headline_list, raw_text_for_display).
-    """
-    import re
-    from core import gemini
-
-    response = gemini.call(
-        f"Current world news: {n} headlines. Numbered list, titles only.",
-        tier=gemini.SEARCH,
-        config={"tools": [{"google_search": {}}]},
-        timeout_ms=30_000,
-    )
-    if response is None:
-        return [], ""
-
-    raw = ""
-    for part in response.candidates[0].content.parts:
-        if hasattr(part, "text") and part.text:
-            raw += part.text
-
-    headlines = []
-    for line in raw.strip().split("\n"):
-        line = line.strip()
-        if not line:
-            continue
-        # Only accept lines that begin with a number — skips preamble/closing sentences
-        if not re.match(r'^[\d]+[.\)\-]', line):
-            continue
-        clean = re.sub(r'^[\d]+[.\)\-]\s*', '', line)
-        clean = re.sub(r'^\*+\s*',          '', clean).strip()
-        if clean and len(clean) > 10:
-            headlines.append(clean)
-
-    return headlines[:n], raw.strip()
-
-
-# ── Modes ──────────────────────────────────────────────────────────────────────
-
 def _search(query: str) -> str:
     """Default search — Gemini grounded, DDG fallback."""
     try:
@@ -288,37 +262,9 @@ def _search(query: str) -> str:
 
 
 def _news(query: str) -> str:
-    """
-    DDG first, Gemini as backup.
-
-    The old version raced both backends in parallel and kept the first answer.
-    That burned one google_search grounding call on *every* news request —
-    including the startup briefing — even when DDG had already won the race.
-    Grounding has a small quota, so it ran dry after a handful of launches and
-    then 429'd for everything else (research/compare), which are the modes that
-    actually need a synthesised answer.
-
-    DDG news returns in well under a second and gives raw headlines, which is
-    exactly what the briefing wants, so it goes first and Gemini is only touched
-    when DDG comes back empty.
-    """
-    gemini_query = f"latest news today: {query}" if query else "top world news today"
-    ddg_query    = query if query else "world news today"
-
-    def _ddg_attempt() -> str:
-        return _format_news(ddg_query, _ddg_news(ddg_query, max_results=8))
-
-    text = _run_bounded(_ddg_attempt, timeout=5.0, label="DDG news")
-    if text and len(text) > 60 and not text.startswith("No news found"):
-        return text
-
-    text = _run_bounded(
-        lambda: _gemini_search(gemini_query), timeout=6.0, label="Gemini news"
-    )
-    if text and len(text) > 60:
-        return text
-
-    return f"No news found for: {query}"
+    label = news_query(query)
+    rows = _run_bounded(lambda: _ddg_news(query), timeout=6.0, label="Ghana news")
+    return _format_news(label, rows or [])
 
 
 def _research(query: str) -> str:
@@ -394,7 +340,7 @@ def web_search(
     items  = params.get("items", [])
     aspect = params.get("aspect", "general").strip() or "general"
 
-    if not query and not items:
+    if not query and not items and mode != "news":
         return "Please provide a search query."
 
     if items and mode not in ("compare",):
@@ -439,7 +385,7 @@ def web_search(
 # ── Tool declaration (auto-discovered by core/action_loader.py) ──────────────
 TOOL = {
     "name": "web_search",
-    "description": "Searches the web. Use for anything that changes or that you are not sure of — news, events, results, prices, schedules, anything recent — always prefer this over guessing. Not for settled general knowledge you are sure of (a country's capital, a definition, history, arithmetic, a translation): answer that directly. Modes: 'search' (default), 'news' (latest headlines on a topic), 'research' (deep comprehensive answer), 'price' (product cost lookup), 'compare' (side-by-side comparison of items).",
+    "description": "Searches the web. Use for anything that changes or that you are not sure of — news, events, results, prices, schedules, anything recent — always prefer this over guessing. Not for settled general knowledge you are sure of (a country's capital, a definition, history, arithmetic, a translation): answer that directly. Modes: 'search' (default), 'news' (trending Ghanaian headlines, optionally on a topic), 'research' (deep comprehensive answer), 'price' (product cost lookup), 'compare' (side-by-side comparison of items).",
     "parameters": {
         "type": "OBJECT",
         "properties": {

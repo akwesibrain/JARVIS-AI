@@ -1,4 +1,4 @@
-"""gui/look.py — Mark 58: how the interface looks, and the pieces that draw it.
+"""gui/look.py — JARVIS: how the interface looks, and the pieces that draw it.
 
   * LOOK: the user's appearance choices (memory/config_manager "ui_look"),
     read once and changed live from the Appearance panel;
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import random
+from pathlib import Path
 
 from PyQt6.QtCore import QLineF, QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import (
@@ -100,6 +101,7 @@ class HudRoot(QWidget):
         super().__init__(parent)
         self._pm: QPixmap | None = None
         self._key = None
+        self._studio = QPixmap(str(Path(__file__).with_name("command_studio.jpg")))
         self._lines: list[list[QPointF]] = []
         self._core: tuple[float, float, float] | None = None
 
@@ -120,7 +122,8 @@ class HudRoot(QWidget):
                LOOK.hud, getattr(self, "_hint_key", None))
         if self._pm is None or self._key != key:
             self._pm = _render_ground(W, H, dpr, self._lines if LOOK.hud else [],
-                                      self._core if LOOK.hud else None)
+                                      self._core if LOOK.hud else None,
+                                      self._studio if LOOK.hud else None)
             self._key = key
         return self._pm
 
@@ -135,7 +138,7 @@ class HudRoot(QWidget):
         p.end()
 
 
-def _render_ground(W: int, H: int, dpr: float, lines, core) -> QPixmap:
+def _render_ground(W: int, H: int, dpr: float, lines, core, studio=None) -> QPixmap:
     pm = QPixmap(int(W * dpr), int(H * dpr))
     pm.setDevicePixelRatio(dpr)
     pm.fill(qcol(C.BG))
@@ -152,6 +155,14 @@ def _render_ground(W: int, H: int, dpr: float, lines, core) -> QPixmap:
     p.fillRect(QRectF(0, 0, W, H), QBrush(lg))
 
     kind = LOOK.get("backdrop", "grid")
+    if kind == "grid" and studio is not None and not studio.isNull():
+        cover = max(W / studio.width(), H / studio.height())
+        sw, sh = W / cover, H / cover
+        crop = QRectF((studio.width() - sw) / 2, (studio.height() - sh) / 2, sw, sh)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.drawPixmap(QRectF(0, 0, W, H), studio, crop)
+        p.fillRect(QRectF(0, 0, W, H), with_alpha(C.BG, .30))
+        kind = "studio"
     if kind == "grid":
         step = 32
         x = (W / 2) % step
@@ -388,26 +399,14 @@ class Dock(QWidget):
         else:
             x0 = x1 = W / 2
         base = 16.0
-        # the plate the buttons sit on
-        plate = QPolygonF([QPointF(x0 - 20, base), QPointF(x0, 3), QPointF(x1, 3),
-                           QPointF(x1 + 20, base), QPointF(x1 + 20, H), QPointF(x0 - 20, H)])
-        pg = QLinearGradient(0, 0, 0, H)
-        pg.setColorAt(0.0, with_alpha(C.PRI, 0.10))
-        pg.setColorAt(1.0, with_alpha(C.PRI, 0.02))
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QBrush(pg))
-        p.drawPolygon(plate)
-        # the rule along the top, rising over the plate
-        lg = QLinearGradient(0, 0, W, 0)
-        lg.setColorAt(0.0, with_alpha(C.PRI, 0.05))
-        lg.setColorAt(0.5, with_alpha(C.PRI, 0.55))
-        lg.setColorAt(1.0, with_alpha(C.PRI, 0.05))
-        p.setPen(QPen(QBrush(lg), 1))
-        p.drawPolyline(QPolygonF([QPointF(0, base), QPointF(x0 - 20, base), QPointF(x0, 3),
-                                  QPointF(x1, 3), QPointF(x1 + 20, base), QPointF(W, base)]))
-        p.setPen(QPen(qcol(C.PRI), 2))
-        p.drawLine(QLineF(x0 + 8, 3, x0 + 48, 3))
-        p.drawLine(QLineF(x1 - 48, 3, x1 - 8, 3))
+        bounds = QRectF(x0 - 10, 3, x1 - x0 + 20, H - 6)
+        glass = QLinearGradient(0, 0, 0, H)
+        glass.setColorAt(0, with_alpha(blend(C.PRI, .17), .94))
+        glass.setColorAt(.45, with_alpha(C.PANEL, .92))
+        glass.setColorAt(1, with_alpha(blend(C.PRI, .17), .78))
+        p.setBrush(QBrush(glass))
+        p.setPen(QPen(with_alpha(C.PRI, .58), 1.2))
+        p.drawRoundedRect(bounds, 13, 13)
         # status on the left, shortcuts on the right, in the band under the rule
         p.setFont(px_font(9, QFont.Weight.DemiBold, spacing=1.3))
         fm = p.fontMetrics()
@@ -598,7 +597,7 @@ class AppearanceOverlay(QFrame):
             return s
 
         seg("panels", (("hud", "HUD"), ("classic", "CLASSIC")), "PANELS")
-        seg("backdrop", (("grid", "GRID"), ("hex", "HEX"), ("stars", "STARS"), ("plain", "PLAIN")),
+        seg("backdrop", (("grid", "STUDIO"), ("hex", "HEX"), ("stars", "STARS"), ("plain", "PLAIN")),
             "BACKGROUND")
         seg("motion", (("full", "FULL"), ("calm", "CALM"), ("off", "STILL")), "MOTION")
 

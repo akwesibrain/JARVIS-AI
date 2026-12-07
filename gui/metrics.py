@@ -16,6 +16,8 @@ from pathlib import Path
 
 import psutil
 
+from core.gpu_metrics import windows_gpu_percent
+
 from PyQt6.QtCore import (
     QEasingCurve, QLineF, QMimeData, QObject, QParallelAnimationGroup, QPointF,
     QPoint, QPropertyAnimation, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
@@ -58,7 +60,8 @@ def _nvml_gpu_windows() -> float:
             for dll_name in ("nvml", r"C:\Windows\System32\nvml.dll"):
                 try:
                     lib = ctypes.WinDLL(dll_name)
-                    lib.nvmlInit_v2()
+                    if lib.nvmlInit_v2() != 0:
+                        continue
                     _nvml_lib = lib
                     break
                 except Exception:
@@ -72,9 +75,11 @@ def _nvml_gpu_windows() -> float:
             return float(pynvml.nvmlDeviceGetUtilizationRates(h).gpu)
 
         dev = ctypes.c_void_p()
-        _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev))
+        if _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev)) != 0:
+            return -1.0
         util = _Util()
-        _nvml_lib.nvmlDeviceGetUtilizationRates(dev, ctypes.byref(util))
+        if _nvml_lib.nvmlDeviceGetUtilizationRates(dev, ctypes.byref(util)) != 0:
+            return -1.0
         _nvml_ok = True
         return float(util.gpu)
     except Exception:
@@ -149,6 +154,11 @@ class _SysMetrics:
             self.tmp = tmp
 
     def _get_gpu(self) -> float:
+        if _OS == "Windows":
+            measured = windows_gpu_percent()
+            if measured >= 0:
+                return measured
+
         # pynvml — subprocess-free; initialise once and reuse the handle.
         # Re-initialising NVML on every poll is slow, so cache it and stop
         # retrying pynvml entirely once it proves unavailable here.

@@ -38,6 +38,7 @@
       letter-spacing: 10px;
       margin-bottom: 6px;
     }
+    .powered-by { font-size: 11px; opacity: .85; }
     .logo em { color: var(--accent); font-style: normal; }
     .sub {
       font-size: 11px;
@@ -134,17 +135,20 @@
 </head>
 <body>
   <div class="card" id="card">
-    <div class="logo"><em>J</em>ARVIS</div>
+    <div>
+      <div class="logo"><em>J</em>ARVIS</div>
+      <div class="powered-by">Powered by NexBridge Technologies</div>
+    </div>
     <div class="sub">Remote Access</div>
     <p id="reconnecting">Reconnecting…</p>
     <p class="hint">Press <strong style="color:var(--text)">Remote Control</strong> in the JARVIS desktop app to get a QR code or session key.</p>
     <div class="key-wrap">
-      <input class="key-input" id="key" type="text" maxlength="6"
+      <input class="key-input" id="key" type="text" maxlength="8"
              autocomplete="off" autocorrect="off" spellcheck="false"
-             placeholder="· · · · · ·">
+             placeholder="· · · · · · · ·">
     </div>
     <div class="err" id="err"></div>
-    <button class="btn" onclick="doLogin()">CONNECT</button>
+    <button class="btn" id="connect" onclick="doLogin()">CONNECT</button>
     <p class="voice-note">
       🎤 <strong style="color:var(--text)">Voice commands:</strong> open
       <code>chrome://flags</code> on your phone, search
@@ -153,64 +157,98 @@
   </div>
 
   <script>
-    // Try auto-reconnect with stored device token (set on first QR login)
-    (async function() {
-      const devTok = localStorage.getItem('jarvis_device_token');
-      if (!devTok) return;
-      document.getElementById('reconnecting').style.display = 'block';
-      try {
-        const r = await fetch('/api/device-login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ device_token: devTok }),
-        });
-        const d = await r.json();
-        if (d.ok && d.token) {
-          sessionStorage.setItem('jarvis_key', d.key);
-          sessionStorage.setItem('jarvis_token', d.token);
-          location.replace('/');
-          return;
-        }
-      } catch (_) {}
-      // Device token rejected (server restarted) — clear it and show normal form
-      localStorage.removeItem('jarvis_device_token');
-      document.getElementById('reconnecting').style.display = 'none';
-    })();
-
     const inp = document.getElementById('key');
-    inp.focus();
+    const connect = document.getElementById('connect');
+    const error = document.getElementById('err');
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    const scanned = fragment.get('pair') || '';
+    const isPairing = /^[A-Z2-9]{8}$/.test(scanned);
+    let busy = false;
+
+    // A QR preview must never consume the one-time key. The phone exchanges
+    // it only after the user presses Connect. Fragments are not sent in GETs.
+    if (isPairing) {
+      inp.value = scanned;
+      history.replaceState(null, '', location.pathname + location.search);
+      connect.focus();
+    } else {
+      inp.focus();
+      reconnect();
+    }
 
     inp.addEventListener('input', () => {
       inp.value = inp.value.toUpperCase().replace(/[^A-Z2-9]/g, '');
-      if (inp.value.length === 6) doLogin();
     });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-    async function doLogin() {
-      const key = inp.value.trim();
-      if (key.length < 6) { shake(); return; }
-      let data;
+    async function reconnect() {
       try {
+        const device = localStorage.getItem('jarvis_device_token');
+        if (!device) return;
+        busy = true;
+        connect.disabled = true;
+        document.getElementById('reconnecting').style.display = 'block';
+        const r = await fetch('/api/device-login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ device_token: device }),
+        });
+        const d = await r.json();
+        if (d.ok && d.token) {
+          finishLogin(d.key, d.token);
+          return;
+        }
+        if (r.status === 401) localStorage.removeItem('jarvis_device_token');
+      } catch (_) {
+        // The manual login remains available if the browser blocks storage.
+      } finally {
+        busy = false;
+        connect.disabled = false;
+        document.getElementById('reconnecting').style.display = 'none';
+      }
+    }
+
+    function finishLogin(key, token) {
+      sessionStorage.setItem('jarvis_key', key);
+      sessionStorage.setItem('jarvis_token', token);
+      location.replace('/');
+    }
+
+    async function doLogin() {
+      if (busy) return;
+      const key = inp.value.trim();
+      if (!/^[A-Z2-9]{8}$/.test(key)) {
+        error.textContent = 'Enter the eight-character key shown in JARVIS.';
+        shake();
+        return;
+      }
+      busy = true;
+      connect.disabled = true;
+      error.textContent = '';
+      try {
+        // Check that session storage works before consuming a one-time key.
+        sessionStorage.getItem('jarvis_token');
         const r = await fetch('/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pin: key })
+          body: JSON.stringify({ pin: key, remember: isPairing }),
         });
-        data = await r.json();
-      } catch (e) {
-        document.getElementById('err').textContent = 'Connection error';
-        shake(); return;
+        const data = await r.json();
+        if (data.ok && data.token) {
+          if (data.device_token) {
+            try { localStorage.setItem('jarvis_device_token', data.device_token); } catch (_) {}
+          }
+          finishLogin(key, data.token);
+          return;
+        }
+        error.textContent = data.error || 'Invalid or expired key';
+      } catch (_) {
+        error.textContent = 'Could not connect. Open the link in your phone’s browser and try again.';
+      } finally {
+        busy = false;
+        connect.disabled = false;
       }
-      if (data.ok && data.token) {
-        sessionStorage.setItem('jarvis_key', key);
-        sessionStorage.setItem('jarvis_token', data.token);
-        location.href = '/';
-      } else {
-        inp.value = '';
-        inp.focus();
-        document.getElementById('err').textContent = 'Invalid or expired key';
-        shake();
-      }
+      shake();
     }
 
     function shake() {

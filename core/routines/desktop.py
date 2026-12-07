@@ -14,6 +14,8 @@ change its news topic or the check-in's subjects, by voice or from the panel.
 """
 from __future__ import annotations
 
+from core.briefing import DEFAULT_TOPIC
+
 import threading
 from pathlib import Path
 
@@ -44,7 +46,7 @@ def seed_defaults(engine, brief_enabled: bool) -> None:
     if engine.find_builtin("briefing") is None:
         engine.add(name="Opening briefing", kind="builtin", builtin="briefing",
                    trigger={"type": "startup"}, system=True, enabled=bool(brief_enabled),
-                   options={"news": True, "news_topic": "top world news today", "extra": ""})
+                   options={"news": True, "news_topic": DEFAULT_TOPIC, "extra": ""})
     if engine.find_builtin("checkin") is None:
         engine.add(name="Check-in", kind="builtin", builtin="checkin",
                    trigger={"type": "idle", "minutes": 15, "cooldown": 20}, system=True, quiet=True,

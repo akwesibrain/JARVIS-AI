@@ -12,8 +12,7 @@ in English (reported 2026-10-22). Now, first to last:
     3. the language memory knows them by
     4. the interface's language
 
-The news is searched in that language and in the country the operating system
-says the user lives in (core/region), so the headlines are theirs too.
+News searches are limited to recent stories about Ghana.
 """
 from __future__ import annotations
 
@@ -48,19 +47,16 @@ def language(options: dict | None, remembered: str = "") -> tuple[str, str]:
     return "", ""
 
 
-# What the routine holds when the user never chose a topic (core/routines/desktop).
-DEFAULT_TOPIC = "top world news today"
+DEFAULT_TOPIC = "trending Ghanaian news"
 
 
 def news_query(topic: str, country: str = "", language: str = "") -> str:
-    """What to search the news for. A topic the user chose is searched as they
-    said it. The default is an English phrase, and asked with a language and a
-    country it found no news at all (Turkish, 2026-10-25), while the plain
-    "news" brought that country's headlines in its language."""
+    """Scope news to Ghana, including old routines saved with a world default."""
     topic = " ".join(str(topic or "").split())
-    if (not topic or topic == DEFAULT_TOPIC) and (country or language):
-        return "news"
-    return topic or DEFAULT_TOPIC
+    if topic.casefold() in ("", "news", "headlines", "latest news", "world news",
+                            "top world news today", DEFAULT_TOPIC):
+        return DEFAULT_TOPIC
+    return f"{DEFAULT_TOPIC}: {topic}"
 
 
 def country() -> str:

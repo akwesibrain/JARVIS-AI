@@ -8,6 +8,8 @@ import time
 
 import psutil
 
+from core.gpu_metrics import windows_gpu_percent
+
 _OS = platform.system()  # "Windows" | "Darwin" | "Linux"
 
 DEFAULT_THRESHOLDS = {
@@ -48,7 +50,8 @@ def _nvml_gpu() -> float:
             for name in candidates:
                 try:
                     lib = _load(name)
-                    lib.nvmlInit_v2()
+                    if lib.nvmlInit_v2() != 0:
+                        continue
                     _nvml_lib = lib
                     break
                 except Exception:
@@ -59,9 +62,11 @@ def _nvml_gpu() -> float:
             return -1.0
 
         dev = ctypes.c_void_p()
-        _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev))
+        if _nvml_lib.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(dev)) != 0:
+            return -1.0
         u = _Util()
-        _nvml_lib.nvmlDeviceGetUtilizationRates(dev, ctypes.byref(u))
+        if _nvml_lib.nvmlDeviceGetUtilizationRates(dev, ctypes.byref(u)) != 0:
+            return -1.0
         _nvml_ok = True
         return float(u.gpu)
     except Exception:
@@ -70,6 +75,11 @@ def _nvml_gpu() -> float:
 
 
 def _get_gpu_usage() -> float:
+    if _OS == "Windows":
+        measured = windows_gpu_percent()
+        if measured >= 0:
+            return measured
+
     # pynvml — subprocess-free, works everywhere if installed
     try:
         import pynvml  # type: ignore
